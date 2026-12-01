@@ -1,81 +1,37 @@
-# React + TypeScript + Vite
+# ShipmentBuilder
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+Самостоятельный прототип интерфейса формирования транспортных мест. Исходный фронт перенесён из `S3/Web/shipment_builder`; рабочие сценарии и демоданные находятся в `src/`.
 
-Currently, two official plugins are available:
+## Запуск
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+Нужны Node.js 24 и pnpm. Из корня репозитория:
 
-## React Compiler
-
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
-
-## Expanding the ESLint configuration
-
-If you are developing a production application, we recommend updating the configuration to enable type-aware lint rules:
-
-```js
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-
-      // Remove tseslint.configs.recommended and replace with this
-      tseslint.configs.recommendedTypeChecked,
-      // Alternatively, use this for stricter rules
-      tseslint.configs.strictTypeChecked,
-      // Optionally, add this for stylistic rules
-      tseslint.configs.stylisticTypeChecked,
-
-      // Other configs...
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
-
+```sh
+pnpm install --frozen-lockfile
+pnpm dev
 ```
 
-You can also install [eslint-plugin-react-x](https://npmx.dev/package/eslint-plugin-react-x) and [eslint-plugin-react-dom](https://npmx.dev/package/eslint-plugin-react-dom) for React-specific lint rules:
+Откройте адрес Vite, напечатанный в терминале. При запуске интерфейс загружает демонстрационный заказ `ORD-001`. Команды сканера можно вводить в главном поле, завершая Enter или Tab. Конфигурация команд загружается из `public/commands.yaml`.
 
-```js
-// eslint.config.js
-import reactX from 'eslint-plugin-react-x'
-import reactDom from 'eslint-plugin-react-dom'
+## Проверки
 
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-      // Enable lint rules for React
-      reactX.configs['recommended-typescript'],
-      // Enable lint rules for React DOM
-      reactDom.configs.recommended,
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
-
+```sh
+pnpm typecheck
+pnpm test
+pnpm lint
+pnpm format:check
 ```
 
-## Оформление интерфейса
+Для браузерной проверки запустите dev-сервер и укажите его адрес:
 
-`src/index.css` — единственный авторский CSS-файл: подключения Tailwind 4, шрифтов и анимаций, семантическая тема и базовые правила. Цвета и повторяющиеся значения определяются через theme variables; `@theme inline` связывает роли с переменными светлой и тёмной темы. Основная светлая палитра общая для страницы и портальных элементов.
+```sh
+SHIPMENT_DEV_URL=http://127.0.0.1:5173 pnpm test:browser
+```
 
-Раскладка и состояния оформляются Tailwind-классами рядом с JSX. Разовые размеры остаются arbitrary values; повторяющиеся варианты можно выделять через `cva` или небольшие общие наборы классов. Используйте полные имена классов в словарях состояний: Tailwind не обнаруживает динамически собранные строки вроде `text-${tone}`. Для объединения классов используется `cn`. Компонентные CSS-файлы и перенос старых селекторов в большие наборы `@apply` не используются.
+Подробнее: [DEVELOPMENT.md](DEVELOPMENT.md).
+
+## Локальный API
+
+Бизнес-операции прототипа работают на демоданных. Ручная проверка API доступна через кнопку при `VITE_SHOW_API_TEST_BUTTON=true`. Для неё скопируйте `.env.development.example` в `.env.development.local` и задайте тестовые реквизиты и `DEV_API_PROXY_TARGET`. Локальный файл исключён из Git. После его изменения перезапустите Vite.
+
+Архитектура и сценарии: [docs/Shipment_Orchestrator.md](docs/Shipment_Orchestrator.md), [docs/Shipment_Scenarios.md](docs/Shipment_Scenarios.md).

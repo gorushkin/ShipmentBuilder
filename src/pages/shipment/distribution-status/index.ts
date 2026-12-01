@@ -1,1 +1,1 @@
-export { DistributionStatus } from './distribution-status'
+export { DistributionStatus } from './distribution-status';

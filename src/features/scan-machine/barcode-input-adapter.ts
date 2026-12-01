@@ -1,26 +1,26 @@
-import { BarcodeResolver } from './barcode-resolver'
-import type { ResolvedScanEvent } from './scan-machine'
+import { BarcodeResolver } from './barcode-resolver';
+import type { ResolvedScanEvent } from './events';
 
 interface ScanReceiver {
-  barcodeUnknown(): void
-  send(event: ResolvedScanEvent): void
+    barcodeUnknown(reason?: 'ambiguous' | 'unknown'): void;
+    send(event: ResolvedScanEvent): void;
 }
 
 export class BarcodeInputAdapter {
-  private readonly resolver: BarcodeResolver
-  private readonly receiver: ScanReceiver
+    private readonly resolver: BarcodeResolver;
+    private readonly receiver: ScanReceiver;
 
-  constructor(resolver: BarcodeResolver, receiver: ScanReceiver) {
-    this.resolver = resolver
-    this.receiver = receiver
-  }
-
-  submit(rawValue: string): void {
-    const resolution = this.resolver.resolve(rawValue)
-    if (resolution.kind === 'unknown') {
-      this.receiver.barcodeUnknown()
-      return
+    constructor(resolver: BarcodeResolver, receiver: ScanReceiver) {
+        this.resolver = resolver;
+        this.receiver = receiver;
     }
-    this.receiver.send(resolution.event)
-  }
+
+    submit(rawValue: string): void {
+        const resolution = this.resolver.resolve(rawValue);
+        if (resolution.kind !== 'resolved') {
+            this.receiver.barcodeUnknown(resolution.kind);
+            return;
+        }
+        this.receiver.send(resolution.event);
+    }
 }

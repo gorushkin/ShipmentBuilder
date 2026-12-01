@@ -1,33 +1,33 @@
-import { useEffect, useEffectEvent } from 'react'
+import { useEffect, useEffectEvent } from 'react';
 
-import { normalizeShortcut } from './keyboard-manager'
-import type { ShortcutRegistration } from './keyboard-manager'
-import { keyboard } from './runtime'
+import { useRuntime } from '@/integration/environment';
 
-type ShortcutOptions = Pick<ShortcutRegistration, 'accepts' | 'whenEditing'>
+import { normalizeShortcut } from './keyboard-manager';
+import type { ShortcutRegistration } from './keyboard-manager';
 
-export function useShortcut(
-  shortcut: string,
-  handler: ShortcutRegistration['handler'],
-  options: ShortcutOptions = {},
-): void {
-  const normalized = shortcut ? normalizeShortcut(shortcut) : null
-  const whenEditing = options.whenEditing ?? 'ignore'
-  const run = useEffectEvent(handler)
-  const accepts = useEffectEvent<NonNullable<ShortcutOptions['accepts']>>(
-    (context) => options.accepts?.(context) ?? true,
-  )
+type ShortcutOptions = Pick<ShortcutRegistration, 'accepts'>;
 
-  useEffect(
-    () =>
-      normalized
-        ? keyboard.register({
-            accepts: (context) => accepts(context),
-            handler: () => run(),
-            shortcut: normalized,
-            whenEditing,
-          })
-        : undefined,
-    [normalized, whenEditing],
-  )
-}
+export const useShortcut = (
+    shortcut: string,
+    handler: ShortcutRegistration['handler'],
+    options: ShortcutOptions = {}
+): void => {
+    const { keyboard } = useRuntime();
+    const normalized = shortcut ? normalizeShortcut(shortcut) : null;
+    const run = useEffectEvent(handler);
+    const accepts = useEffectEvent<NonNullable<ShortcutOptions['accepts']>>(
+        (context) => options.accepts?.(context) ?? true
+    );
+
+    useEffect(
+        () =>
+            normalized
+                ? keyboard.register({
+                      accepts: (context) => accepts(context),
+                      handler: () => run(),
+                      shortcut: normalized,
+                  })
+                : undefined,
+        [keyboard, normalized]
+    );
+};

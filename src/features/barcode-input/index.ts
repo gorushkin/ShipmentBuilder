@@ -1,3 +1,3 @@
-export { BarcodeInput } from './barcode-input'
+export { BarcodeInput } from './barcode-input';
 
-export { BarcodeInputController } from './barcode-input-controller'
+export { BarcodeInputController } from './barcode-input-controller';

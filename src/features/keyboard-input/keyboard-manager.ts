@@ -1,336 +1,199 @@
-export interface KeyboardStroke {
-  altKey?: boolean
-  code: string
-  ctrlKey?: boolean
-  isComposing?: boolean
-  key: string
-  metaKey?: boolean
-  repeat?: boolean
-  shiftKey?: boolean
-}
+export type KeyboardContext = {
+    editing: boolean;
+    targetId?: string;
+};
 
-export interface KeyboardContext {
-  editing: boolean
-  targetId?: string
-}
+export type ShortcutRegistration = {
+    accepts?: (context: KeyboardContext) => boolean;
+    handler: () => void | Promise<void>;
+    shortcut: string;
+};
 
-export interface ShortcutRegistration {
-  accepts?: (context: KeyboardContext) => boolean
-  handler: () => void | Promise<void>
-  shortcut: string
-  whenEditing?: 'ignore' | 'allow'
-}
+export type InputScope = {
+    kind: 'dialog' | 'list';
+    receive?: (value: string) => void | Promise<void>;
+    receiver?: () => HTMLInputElement | null;
+};
 
-interface Candidate {
-  remaining: Set<string>
-  run: () => void
-  valid: (context: KeyboardContext) => boolean
-}
+type KeyboardManagerOptions = {
+    canSubmit?: () => boolean;
+    isAction?: (value: string) => boolean;
+    onError?: (error: unknown) => void | Promise<void>;
+};
 
-interface BufferState {
-  candidate: Candidate | null
-  lastAt: number
-  text: string
-}
+export const normalizeShortcut = (shortcut: string): string => {
+    const value = shortcut.trim().toLowerCase();
 
-interface KeyboardManagerOptions {
-  now?: () => number
-  onError?: (error: unknown) => void | Promise<void>
-  schedule?: (callback: () => void, delay: number) => () => void
-  timeoutMs?: number
-}
+    if (!/^(?:[a-z]|f[23])$/.test(value)) {
+        throw new Error(`Некорректная команда: ${shortcut}`);
+    }
 
-const modifierNames = ['alt', 'control', 'meta', 'shift']
+    return value;
+};
 
-function modifierFor(key: string): string | null {
-  const normalized = key.toLowerCase()
-  return modifierNames.includes(normalized) ? normalized : null
-}
-
-export function normalizeShortcut(shortcut: string): string {
-  const parts = shortcut
-    .toLowerCase()
-    .split('+')
-    .map((part) => part.trim())
-  const key = parts.pop()
-  if (!key || parts.some((part) => !['ctrl', 'alt', 'meta', 'shift'].includes(part))) {
-    throw new Error(`Некорректное сочетание: ${shortcut}`)
-  }
-  if (new Set(parts).size !== parts.length) throw new Error(`Повтор модификатора: ${shortcut}`)
-  return [...parts.sort(), key].join('+')
-}
-
-function strokeShortcut(stroke: KeyboardStroke): string {
-  return normalizeShortcut(
-    [
-      ...(stroke.altKey ? ['alt'] : []),
-      ...(stroke.ctrlKey ? ['ctrl'] : []),
-      ...(stroke.metaKey ? ['meta'] : []),
-      ...(stroke.shiftKey ? ['shift'] : []),
-      stroke.key === ' ' ? 'space' : stroke.key === '+' ? 'plus' : stroke.key,
-    ].join('+'),
-  )
-}
-
+/** Routes completed values; DOM input and focus belong to connectKeyboard. */
 export class KeyboardManager {
-  private readonly registrations = new Map<string, ShortcutRegistration>()
-  private sequenceHandler: ((value: string) => void | Promise<void>) | null = null
-  private readonly pressed = new Map<string, string | null>()
-  private readonly captured = new Set<string>()
-  private readonly blockers = new Set<symbol>()
-  private pending: Candidate[] = []
-  private buffer: BufferState | null = null
-  private cancelTimer: (() => void) | null = null
-  private readonly now: () => number
-  private readonly schedule: (callback: () => void, delay: number) => () => void
-  private readonly timeoutMs: number
-  private readonly onError: (error: unknown) => void | Promise<void>
-  private epoch = 0
-  private context: KeyboardContext = { editing: false }
+    private readonly registrations = new Map<string, ShortcutRegistration>();
+    private readonly scopes = new Map<symbol, InputScope>();
+    private readonly listeners = new Set<() => void>();
+    private sequenceHandler: ((value: string) => void | Promise<void>) | null = null;
+    private disposed = false;
 
-  constructor(options: KeyboardManagerOptions = {}) {
-    this.now = options.now ?? (() => performance.now())
-    this.timeoutMs = options.timeoutMs ?? 200
-    if (!Number.isFinite(this.timeoutMs) || this.timeoutMs <= 0) {
-      throw new Error('Задержка клавиатурного ввода должна быть положительной')
+    private readonly options: KeyboardManagerOptions;
+
+    constructor(options: KeyboardManagerOptions = {}) {
+        this.options = options;
     }
-    this.schedule =
-      options.schedule ??
-      ((callback, delay) => {
-        const timer = setTimeout(callback, delay)
-        return () => clearTimeout(timer)
-      })
-    this.onError = options.onError ?? ((error) => console.error(error))
-  }
 
-  get isSuspended(): boolean {
-    return this.blockers.size > 0
-  }
-
-  register(registration: ShortcutRegistration): () => void {
-    const shortcut = normalizeShortcut(registration.shortcut)
-    if (this.registrations.has(shortcut))
-      throw new Error(`Сочетание уже зарегистрировано: ${shortcut}`)
-    this.registrations.set(shortcut, registration)
-    return () => {
-      if (this.registrations.get(shortcut) === registration) this.registrations.delete(shortcut)
+    get isSuspended(): boolean {
+        return this.scopes.size > 0;
     }
-  }
 
-  onSequence(handler: (value: string) => void | Promise<void>): () => void {
-    if (this.sequenceHandler) throw new Error('Получатель последовательностей уже зарегистрирован')
-    this.sequenceHandler = handler
-    return () => {
-      if (this.sequenceHandler !== handler) return
-      this.sequenceHandler = null
-      this.reset()
+    get scope(): InputScope | undefined {
+        return [...this.scopes.values()].at(-1);
     }
-  }
 
-  suspend(): () => void {
-    const blocker = Symbol()
-    this.blockers.add(blocker)
-    this.reset()
-    return () => {
-      this.blockers.delete(blocker)
+    register(registration: ShortcutRegistration): () => void {
+        const token = normalizeShortcut(registration.shortcut);
+
+        if (this.registrations.has(token)) {
+            throw new Error(`Команда уже зарегистрирована: ${token}`);
+        }
+
+        this.registrations.set(token, registration);
+
+        return () => {
+            if (this.registrations.get(token) === registration) {
+                this.registrations.delete(token);
+            }
+        };
     }
-  }
 
-  reset(): void {
-    this.clearBuffer()
-    this.pending = []
-    this.pressed.clear()
-    this.captured.clear()
-    this.epoch++
-  }
+    onSequence(handler: (value: string) => void | Promise<void>): () => void {
+        if (this.sequenceHandler) {
+            throw new Error('Получатель строк уже зарегистрирован');
+        }
 
-  setContext(context: KeyboardContext): void {
-    this.context = context
-    if (!context.editing) return
-    this.clearBuffer()
-    this.pending = this.pending.filter((candidate) => candidate.valid(context))
-  }
+        this.sequenceHandler = handler;
 
-  keyDown(stroke: KeyboardStroke, context: KeyboardContext): boolean {
-    if (this.isSuspended) return false
-    if (stroke.isComposing) {
-      this.reset()
-      return false
+        return () => {
+            if (this.sequenceHandler === handler) {
+                this.sequenceHandler = null;
+                this.reset();
+            }
+        };
     }
-    if (stroke.repeat || this.pressed.has(stroke.code)) return this.captured.has(stroke.code)
-    this.reconcileModifiers(stroke)
-    this.setContext(context)
-    this.pressed.set(stroke.code, modifierFor(stroke.key))
-    if (modifierFor(stroke.key)) return false
 
-    const shortcut = strokeShortcut(stroke)
-    const registration = this.registrations.get(shortcut)
-    const candidate =
-      registration && this.allowed(registration, context)
-        ? this.shortcutCandidate(shortcut, registration, stroke)
-        : null
-    const printable =
-      stroke.key.length === 1 && !stroke.ctrlKey && !stroke.altKey && !stroke.metaKey
+    subscribe(listener: () => void): () => void {
+        this.listeners.add(listener);
 
-    if (context.editing) {
-      if (!candidate) return false
-      this.pending.push(candidate)
-    } else {
-      if (this.buffer && this.now() - this.buffer.lastAt >= this.timeoutMs) {
-        const epoch = this.epoch
-        this.expireBuffer()
-        if (epoch !== this.epoch || this.context.editing !== context.editing) return false
-      }
-      if (this.buffer && (stroke.key === 'Enter' || stroke.key === 'Tab')) {
-        const text = this.buffer.text
-        const handler = this.sequenceHandler
-        this.clearBuffer()
-        this.pending.push({
-          remaining: this.participants(stroke),
-          run: () => {
-            if (handler) this.invoke(() => handler(text))
-          },
-          valid: (current) => !current.editing && this.sequenceHandler === handler,
-        })
-      } else if (this.buffer && stroke.key === 'Escape') {
-        this.clearBuffer()
-      } else if (printable && this.sequenceHandler) {
-        const text = (this.buffer?.text ?? '') + stroke.key
-        this.clearBuffer()
-        this.buffer = { candidate: text.length === 1 ? candidate : null, lastAt: this.now(), text }
-        this.cancelTimer = this.schedule(() => this.expireBuffer(), this.timeoutMs)
-      } else {
-        this.clearBuffer()
-        if (!candidate) return false
-        this.pending.push(candidate)
-      }
+        return () => {
+            this.listeners.delete(listener);
+        };
     }
-    this.captured.add(stroke.code)
-    return true
-  }
 
-  keyUp(stroke: KeyboardStroke, context: KeyboardContext): boolean {
-    if (this.isSuspended) return false
-    this.reconcileModifiers(stroke)
-    this.setContext(context)
-    const captured = this.captured.delete(stroke.code)
-    this.pressed.delete(stroke.code)
-    const modifier = modifierFor(stroke.key)
-    const release = (candidate: Candidate) => {
-      candidate.remaining.delete(stroke.code)
-      if (modifier) candidate.remaining.delete(`modifier:${modifier}`)
-    }
-    this.pending.forEach(release)
-    if (this.buffer?.candidate) release(this.buffer.candidate)
-    this.flush(context)
-    return captured
-  }
+    suspend(scope: InputScope = { kind: 'list' }): () => void {
+        const id = Symbol();
+        this.scopes.set(id, scope);
+        this.reset();
 
-  private reconcileModifiers(stroke: KeyboardStroke): void {
-    const flags = {
-      alt: stroke.altKey,
-      control: stroke.ctrlKey,
-      meta: stroke.metaKey,
-      shift: stroke.shiftKey,
+        return () => {
+            if (this.scopes.delete(id)) {
+                this.reset();
+            }
+        };
     }
-    const missing = new Set<string>()
-    for (const [code, modifier] of this.pressed) {
-      if (modifier && code !== stroke.code && !flags[modifier as keyof typeof flags]) {
-        missing.add(code)
-      }
-    }
-    for (const [modifier, held] of Object.entries(flags)) {
-      if (!held && modifierFor(stroke.key) !== modifier) missing.add(`modifier:${modifier}`)
-    }
-    if (!missing.size) return
-    const consistent = (candidate: Candidate) =>
-      ![...candidate.remaining].some((code) => missing.has(code))
-    this.pending = this.pending.filter(consistent)
-    if (this.buffer?.candidate && !consistent(this.buffer.candidate)) this.buffer.candidate = null
-    for (const code of missing) {
-      this.pressed.delete(code)
-      this.captured.delete(code)
-    }
-  }
 
-  private allowed(registration: ShortcutRegistration, context: KeyboardContext): boolean {
-    return (
-      (!context.editing || registration.whenEditing === 'allow') &&
-      (registration.accepts?.(context) ?? true)
-    )
-  }
+    submit(value: string): void {
+        const text = value.trim();
 
-  private participants(stroke: KeyboardStroke): Set<string> {
-    const result = new Set([stroke.code])
-    const flags = {
-      alt: stroke.altKey,
-      control: stroke.ctrlKey,
-      meta: stroke.metaKey,
-      shift: stroke.shiftKey,
-    }
-    for (const [modifier, held] of Object.entries(flags)) {
-      if (!held) continue
-      const codes = [...this.pressed].filter(([, name]) => name === modifier).map(([code]) => code)
-      if (codes.length) codes.forEach((code) => result.add(code))
-      else result.add(`modifier:${modifier}`)
-    }
-    return result
-  }
+        if (this.disposed || !text || this.options.canSubmit?.() === false) {
+            return;
+        }
 
-  private shortcutCandidate(
-    shortcut: string,
-    registration: ShortcutRegistration,
-    stroke: KeyboardStroke,
-  ): Candidate {
-    return {
-      remaining: this.participants(stroke),
-      run: () => this.invoke(registration.handler),
-      valid: (current) =>
-        this.registrations.get(shortcut) === registration && this.allowed(registration, current),
-    }
-  }
+        console.info('[keyboard-input] submit:', JSON.stringify(value));
 
-  private expireBuffer(): void {
-    const candidate = this.buffer?.candidate
-    this.clearBuffer()
-    if (candidate) {
-      this.pending.push(candidate)
-      this.flush(this.context)
-    }
-  }
+        const scope = this.scope;
 
-  private clearBuffer(): void {
-    this.cancelTimer?.()
-    this.cancelTimer = null
-    this.buffer = null
-  }
+        if (scope) {
+            if (scope.kind === 'dialog' && scope.receive) {
+                this.invoke(() => scope.receive?.(text));
+            }
 
-  private flush(context: KeyboardContext): void {
-    const epoch = this.epoch
-    const ready = this.pending.filter((candidate) => candidate.remaining.size === 0)
-    this.pending = this.pending.filter((candidate) => candidate.remaining.size > 0)
-    for (const candidate of ready) {
-      if (epoch !== this.epoch || this.isSuspended) break
-      if (!candidate.valid(context)) continue
-      candidate.run()
-    }
-  }
+            return;
+        }
 
-  private invoke(handler: () => void | Promise<void>): void {
-    try {
-      const result = handler()
-      if (result) void Promise.resolve(result).catch((error: unknown) => this.reportError(error))
-    } catch (error) {
-      this.reportError(error)
-    }
-  }
+        const registration = /^[a-z]$/i.test(text) ? this.registrations.get(text.toLowerCase()) : undefined;
 
-  private reportError(error: unknown): void {
-    try {
-      const result = this.onError(error)
-      if (result) void Promise.resolve(result).catch((failure: unknown) => console.error(failure))
-    } catch (failure) {
-      console.error(failure)
+        if (registration) {
+            if (registration.accepts?.({ editing: false }) !== false) {
+                this.invoke(registration.handler);
+            }
+
+            return;
+        }
+
+        if (this.options.isAction?.(text)) {
+            return;
+        }
+
+        if (this.sequenceHandler) {
+            this.invoke(() => this.sequenceHandler?.(text));
+        }
     }
-  }
+
+    service(key: string, context: KeyboardContext, repeat = false): boolean {
+        if (this.disposed || this.isSuspended || !/^f[23]$/i.test(key)) {
+            return false;
+        }
+
+        const registration = this.registrations.get(key.toLowerCase());
+
+        if (!registration || registration.accepts?.(context) === false) {
+            return false;
+        }
+
+        if (!repeat) {
+            this.invoke(registration.handler);
+        }
+
+        return true;
+    }
+
+    reset(): void {
+        this.listeners.forEach((listener) => listener());
+    }
+
+    dispose(): void {
+        this.disposed = true;
+        this.reset();
+        this.registrations.clear();
+        this.scopes.clear();
+        this.sequenceHandler = null;
+        this.listeners.clear();
+    }
+
+    private invoke(handler: () => void | Promise<void>): void {
+        try {
+            const result = handler();
+
+            if (result) {
+                void result.catch((error: unknown) => this.reportError(error));
+            }
+        } catch (error) {
+            this.reportError(error);
+        }
+    }
+
+    private reportError(error: unknown): void {
+        try {
+            const result = this.options.onError?.(error);
+
+            if (result) {
+                void result.catch((failure: unknown) => console.error(failure));
+            }
+        } catch (failure) {
+            console.error(failure);
+        }
+    }
 }

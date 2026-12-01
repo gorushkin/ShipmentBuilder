@@ -1,20 +1,10 @@
-import { describe, expect, it } from 'vitest'
+import { expect, it } from 'vitest';
 
-import { formatShortcut } from './format-shortcut'
+import { formatShortcut } from './format-shortcut';
 
-describe('formatShortcut', () => {
-  it.each([
-    ['p', 'P', 'p'],
-    ['P', 'P', 'p'],
-    ['shift+d', 'Shift+D', 'Shift+d'],
-    ['ctrl+p', 'Ctrl+P', 'Control+p'],
-    ['meta+p', 'Meta+P', 'Meta+p'],
-    ['F2', 'F2', 'F2'],
-    ['Escape', 'Escape', 'Escape'],
-    ['Shift+CTRL+a', 'Ctrl+Shift+A', 'Control+Shift+a'],
-    ['ctrl+space', 'Ctrl+Space', 'Control+Space'],
-    ['ctrl+plus', 'Ctrl++', 'Control+plus'],
-  ])('formats %s without changing its modifiers', (value, label, aria) => {
-    expect(formatShortcut(value)).toEqual({ aria, label })
-  })
-})
+it('describes completed letters without advertising an immediate ARIA hotkey', () => {
+    expect(formatShortcut('n')).toEqual({ aria: '', label: 'N' });
+    expect(formatShortcut('N')).toEqual({ aria: '', label: 'N' });
+    expect(formatShortcut('F2')).toEqual({ aria: 'F2', label: 'F2' });
+    expect(formatShortcut('F3')).toEqual({ aria: 'F3', label: 'F3' });
+});

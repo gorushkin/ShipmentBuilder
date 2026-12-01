@@ -1,28 +1,13 @@
-import { makeAutoObservable } from 'mobx'
+import { makeAutoObservable } from 'mobx';
 
 export class BarcodeInputController {
-  isExpanded = false
-  value = ''
+    isExpanded = false;
 
-  constructor() {
-    makeAutoObservable(this)
-  }
+    constructor() {
+        makeAutoObservable(this);
+    }
 
-  toggle(): void {
-    this.isExpanded = !this.isExpanded
-  }
-
-  collapse(): void {
-    this.isExpanded = false
-  }
-
-  setValue(value: string): void {
-    this.value = value
-  }
-
-  takeValue(): string {
-    const value = this.value.trim()
-    this.value = ''
-    return value
-  }
+    toggle(): void {
+        this.isExpanded = !this.isExpanded;
+    }
 }

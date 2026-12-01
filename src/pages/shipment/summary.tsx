@@ -1,42 +1,54 @@
-import { cn } from 'cn'
+import { cn } from 'cn';
 
-import type { ShipmentTotals } from '@/domain/shipment/types'
+import type { ShipmentTotals } from '@/domain/shipment/types';
 
-import { number } from './shared/format'
+import { number } from './shared/format';
 
-export function Metrics({
-  remaining = false,
-  totals,
-}: {
-  remaining?: boolean
-  totals: ShipmentTotals
-}) {
-  const items = [
-    ['Контейнеров', number(totals.containers, 0)],
-    ['SKU', number(totals.sku, 0)],
-    ['Штук', number(totals.units, 0)],
-    ['Кол-во мест', number(totals.boxes)],
-    ['Вес', `${number(totals.weightKg)} кг`],
-    ['Объём', `${number(totals.volumeM3, 4)} м³`],
-  ]
+type MetricsProps = {
+    remaining?: boolean;
+    remainingTotals?: ShipmentTotals;
+    totals: ShipmentTotals;
+};
 
-  return (
-    <dl className="m-0 grid grid-cols-6 gap-3.5 [@media(max-width:1300px)]:gap-2.5">
-      {items.map(([label, value]) => (
-        <div key={label}>
-          <dt className="mb-1.5 text-[11px] text-subtle-foreground">{label}</dt>
-          <dd
-            className={cn(
-              'font-semibold whitespace-nowrap tabular-nums',
-              remaining
-                ? 'text-[15px]'
-                : 'text-base leading-normal [@media(max-width:1300px)]:text-[14px]',
-            )}
-          >
-            {value}
-          </dd>
-        </div>
-      ))}
-    </dl>
-  )
-}
+export const Metrics = (props: MetricsProps) => {
+    const { remaining = false, remainingTotals, totals } = props;
+
+    const items: { digits: number; key: keyof ShipmentTotals; label: string; unit?: string }[] = [
+        { digits: 0, key: 'containers', label: 'Контейнеров' },
+        { digits: 0, key: 'sku', label: 'SKU' },
+        { digits: 0, key: 'units', label: 'Штук' },
+        { digits: 2, key: 'boxes', label: 'Кол-во мест' },
+        { digits: 2, key: 'weightKg', label: 'Вес', unit: ' кг' },
+        { digits: 4, key: 'volumeM3', label: 'Объём', unit: ' м³' },
+    ];
+
+    return (
+        <dl className="m-0 flex flex-wrap gap-3.5 [@media(max-width:1300px)]:gap-2.5">
+            {items.map(({ digits, key, label, unit }) => (
+                <div key={key} className="flex-1">
+                    <dt className="mb-1.5 text-[11px] text-subtle-foreground">{label}</dt>
+                    <dd
+                        className={cn(
+                            'font-semibold whitespace-nowrap tabular-nums',
+                            remaining
+                                ? 'text-[15px]'
+                                : 'text-base leading-normal [@media(max-width:1300px)]:text-[14px]'
+                        )}
+                    >
+                        {remainingTotals ? (
+                            <>
+                                <span className="font-normal text-muted-foreground">
+                                    {number(totals[key], digits)} /{' '}
+                                </span>
+                                <strong>{number(remainingTotals[key], digits)}</strong>
+                            </>
+                        ) : (
+                            number(totals[key], digits)
+                        )}
+                        {unit}
+                    </dd>
+                </div>
+            ))}
+        </dl>
+    );
+};

@@ -1,1 +1,1 @@
-export { RemainingSummary } from './remaining-summary'
+export { RemainingSummary } from './remaining-summary';

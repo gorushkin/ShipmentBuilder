@@ -1,1 +1,1 @@
-export { DistributionWorkspace } from './distribution-workspace'
+export { DistributionWorkspace } from './distribution-workspace';

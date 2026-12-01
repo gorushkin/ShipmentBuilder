@@ -1,94 +1,91 @@
-import { useRef, useState } from 'react'
+import { useRef } from 'react';
 
-import { Trash2 } from 'lucide-react'
-import { observer } from 'mobx-react-lite'
+import { Trash2 } from 'lucide-react';
+import { observer } from 'mobx-react-lite';
 
-import { Button } from '@/components/ui/button'
+import { Button } from '@/components/ui/button';
 import {
-  Dialog,
-  DialogClose,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
-import { commands } from '@/features/command-config'
-import { useShortcut } from '@/features/keyboard-input'
-import { scannerWorkflowOrchestrator } from '@/features/scanner-workflow'
-import { shipmentShortcuts } from '@/pages/shipment/shared/shortcuts'
+    Dialog,
+    DialogContent,
+    DialogDescription,
+    DialogFooter,
+    DialogHeader,
+    DialogTitle,
+} from '@/components/ui/dialog';
+import { commands } from '@/features/command-config';
+import { useShortcut } from '@/features/keyboard-input';
+import { useApplication } from '@/integration/environment';
+import { shipmentShortcuts } from '@/pages/shipment/shared/shortcuts';
 
-export const DeleteTransportPlaceAction = observer(function DeleteTransportPlaceAction() {
-  const workflow = scannerWorkflowOrchestrator
-  const [target, setTarget] = useState<{ id: string; name: string } | null>(null)
-  const [error, setError] = useState<string | null>(null)
-  const cancelRef = useRef<HTMLButtonElement>(null)
-  const shortcut = shipmentShortcuts.deleteTransportPlace
+export const DeleteTransportPlaceAction = observer(() => {
+    const { runtime } = useApplication();
+    const workflow = runtime.shipmentOrchestrator;
+    const cancel = useRef<HTMLButtonElement>(null);
+    const shortcut = shipmentShortcuts.deleteTransportPlace;
+    const remove = () => {
+        void workflow.requestDeleteTransportPlace();
+    };
+    useShortcut(shortcut, remove, { accepts: () => workflow.canDeleteTransportPlace });
 
-  const activePlace = workflow.getDestinationRows('transport-places').find((row) => row.isActive)
-  const available = () => !target && workflow.canDeleteTransportPlace(activePlace?.id ?? null)
-  const open = () => {
-    if (!available() || !activePlace) return
-    setError(null)
-    setTarget({ id: activePlace.id, name: activePlace.name })
-  }
+    const confirmation = workflow.deleteConfirmation;
+    const pending = workflow.state === 'DeletingTransportPlace';
 
-  useShortcut(shortcut, open, { accepts: available })
-
-  const targetPlace = workflow
-    .getDestinationRows('transport-places')
-    .find((row) => row.id === target?.id)
-  const hasProducts = Boolean(targetPlace && targetPlace.units > 0)
-  const confirm = () => {
-    if (!target) return
-    if (!workflow.deleteTransportPlace(target.id)) {
-      setError('Не удалось удалить ТМ. Оно отсутствует или другая операция ещё не завершена.')
-      return
-    }
-    setTarget(null)
-  }
-
-  return (
-    <>
-      <Button
-        disabled={!available()}
-        onClick={open}
-        shortcut={shortcut}
-        size="sm"
-        title={commands.deleteTransportPlace.description}
-        variant="outline"
-      >
-        <Trash2 aria-hidden="true" />
-        {commands.deleteTransportPlace.label}
-      </Button>
-      <Dialog
-        open={Boolean(target)}
-        onOpenChange={(isOpen) => {
-          if (!isOpen) setTarget(null)
-        }}
-      >
-        <DialogContent initialFocus={cancelRef} showCloseButton={false}>
-          <DialogHeader>
-            <DialogTitle>Удалить {target?.name}?</DialogTitle>
-            <DialogDescription>
-              {hasProducts
-                ? `Все товары из ${target?.name} будут возвращены в «К распределению», затем место будет удалено.`
-                : 'Транспортное место пустое и будет удалено.'}
-            </DialogDescription>
-          </DialogHeader>
-          {error && <p role="alert">{error}</p>}
-          <DialogFooter>
-            <DialogClose render={<Button ref={cancelRef} variant="outline" />}>Отмена</DialogClose>
+    return (
+        <>
             <Button
-              disabled={!workflow.canDeleteTransportPlace(target?.id ?? null)}
-              onClick={confirm}
-              variant="destructive"
+                variant="outline"
+                size="sm"
+                disabled={!workflow.canDeleteTransportPlace}
+                onClick={remove}
+                shortcut={shortcut}
+                title={commands.deleteTransportPlace.description}
             >
-              {hasProducts ? 'Вернуть товары и удалить' : 'Удалить'}
+                <Trash2 aria-hidden="true" />
+                {commands.deleteTransportPlace.label}
             </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-    </>
-  )
-})
+            {confirmation && (
+                <Dialog
+                    open
+                    onOpenChange={(open, details) => {
+                        if (!open && pending) {
+                            details.cancel();
+                            return;
+                        }
+                        if (!open) {
+                            workflow.cancelDeleteTransportPlace();
+                        }
+                    }}
+                >
+                    <DialogContent initialFocus={cancel} showCloseButton={false} className="sm:max-w-lg">
+                        <DialogHeader>
+                            <DialogTitle>Удалить {confirmation.number}?</DialogTitle>
+                            <DialogDescription>
+                                Все товары из {confirmation.number} будут возвращены в «К распределению», затем место
+                                будет удалено.
+                            </DialogDescription>
+                        </DialogHeader>
+                        <DialogFooter>
+                            <Button
+                                ref={cancel}
+                                variant="outline"
+                                disabled={pending}
+                                onClick={() => workflow.cancelDeleteTransportPlace()}
+                            >
+                                Отмена
+                            </Button>
+                            <Button
+                                variant="destructive"
+                                disabled={pending}
+                                onClick={() => {
+                                    void workflow.confirmDeleteTransportPlace();
+                                }}
+                            >
+                                Вернуть товары и удалить
+                            </Button>
+                        </DialogFooter>
+                    </DialogContent>
+                </Dialog>
+            )}
+        </>
+    );
+});

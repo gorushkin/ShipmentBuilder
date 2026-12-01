@@ -1,1 +1,1 @@
-export { OrderSummary } from './order-summary'
+export { OrderSummary } from './order-summary';

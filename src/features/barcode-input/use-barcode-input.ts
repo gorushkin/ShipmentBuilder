@@ -1,44 +1,19 @@
-import { useEffect, useEffectEvent, useState } from 'react'
+import { useEffect, useEffectEvent, useState } from 'react';
 
-import { barcodeShortcuts, keyboard, useShortcut } from '@/features/keyboard-input'
-import type { KeyboardContext } from '@/features/keyboard-input'
+import { barcodeShortcuts, useShortcut } from '@/features/keyboard-input';
+import { useRuntime } from '@/integration/environment';
 
-import { BarcodeInputController } from './barcode-input-controller'
+import { BarcodeInputController } from './barcode-input-controller';
 
-export function useBarcodeInput(onCompleted: (value: string) => void, onCancel?: () => void) {
-  const [controller] = useState(() => new BarcodeInputController())
-  const submit = useEffectEvent(onCompleted)
-  const manualInputOrPage = (context: KeyboardContext) =>
-    !context.editing || context.targetId === 'barcode-input'
+export const useBarcodeInput = (onCompleted: (value: string) => void) => {
+    const { keyboard, shipmentOrchestrator } = useRuntime();
+    const [controller] = useState(() => new BarcodeInputController());
+    const submit = useEffectEvent(onCompleted);
 
-  useShortcut(barcodeShortcuts.toggle, () => controller.toggle(), {
-    accepts: manualInputOrPage,
-    whenEditing: 'allow',
-  })
+    useShortcut(barcodeShortcuts.toggle, () => controller.toggle());
+    useShortcut(barcodeShortcuts.cancel, () => shipmentOrchestrator.cancelQuantity());
 
-  useShortcut(
-    barcodeShortcuts.cancel,
-    () => {
-      if (controller.isExpanded && document.activeElement?.id === 'barcode-input') {
-        controller.collapse()
-        return
-      }
+    useEffect(() => keyboard.onSequence((value) => submit(value)), [keyboard]);
 
-      onCancel?.()
-    },
-    {
-      accepts: manualInputOrPage,
-      whenEditing: 'allow',
-    },
-  )
-
-  useEffect(() => {
-    const removeSequence = keyboard.onSequence((value) => submit(value))
-
-    return () => {
-      removeSequence()
-    }
-  }, [])
-
-  return controller
-}
+    return controller;
+};

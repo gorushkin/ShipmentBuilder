@@ -1,9 +1,9 @@
-import { toast } from '@/components/ui/toast'
+import { toast } from '@/components/ui/toast';
 
-import type { AlertService } from './alert-service'
+import type { AlertService } from './alert-service';
 
 export const shadcnToastAlertService: AlertService = {
-  publish: (alert) => {
-    toast.add({ title: alert.message, type: alert.type })
-  },
-}
+    publish: (alert) => {
+        toast.add({ title: alert.message, type: alert.type });
+    },
+};
